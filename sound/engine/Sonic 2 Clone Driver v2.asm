@@ -110,9 +110,10 @@ SMPS_UpdateDriver:
 	lea	SMPS_Track.len(a5),a5
 	tst.b	SMPS_Track.PlaybackControl(a5)	; Is track playing
 	bpl.s	.locret				; Branch if not
-	bra.w	PSGUpdateTrack
+	bsr.w	PSGUpdateTrack
 .locret:
     endif
+	bsr.w	TempoSpeedup
 	rts
 ; End of function SMPS_UpdateDriver
 
@@ -120,6 +121,9 @@ SMPS_UpdateDriver:
 ; ||||||||||||||| S U B	R O U T	I N E |||||||||||||||||||||||||||||||||||||||
 
 UpdateMusic:
+    if SMPS_DelayFirstFrame
+	bsr.w	TempoWait
+    endif
 	lea	SMPS_RAM.v_music_dac_track(a6),a5
 	tst.b	SMPS_Track.PlaybackControl(a5)		; Is DAC track playing?
 	bpl.s	.dacdone				; Branch if not
@@ -161,10 +165,14 @@ UpdateMusic:
 	dbf	d7,.bgmpwmloop
     endif
 
+    if SMPS_DelayFirstFrame
+	rts
+    else
 	; This has been moved to after the UpdateTrack calls to prevent
 	; tracks being delayed on their first frame of playback, causing
 	; hanging notes.
 	bra.w	TempoWait
+    endif
 ; End of function UpdateMusic
 
 
@@ -283,6 +291,13 @@ FMUpdateTrack:
 	bne.s	.locret
 	bsr.w	DoModulation
 	bsr.w	FMPrepareNote	; 'bsr' is necessary in case this function alters the stack pointer
+    if SMPS_Z80NoAttack
+	; SMPS Z80 does not key on for smpsNoAttack. The pitch is updated above,
+	; so a note that is already sounding glides, but a channel that was silent
+	; stays silent.
+	btst	#4,SMPS_Track.PlaybackControl(a5)
+	bne.s	.locret
+    endif
 	bra.w	FMNoteOn
 ; ===========================================================================
 ; loc_71CE0:
@@ -351,7 +366,15 @@ FMDoNext:
 ; sub_71D22:
 FMSetFreq:
 	subi.b	#$80,d5				; Make it a zero-based index
-	beq.w	TrackSetRest
+	bne.s	.note
+	; A rest has to come back here so FMDoNext can read the duration.
+	; Branching to TrackSetRest returns past that read, the timeout
+	; stays 0, and the next frame wraps it to 255. The channel is then
+	; silent for about four seconds, which drops the opening bass notes
+	; of the Sonic 3 Mini-Boss.
+	bsr.w	TrackSetRest
+	rts
+.note:
 	add.b	SMPS_Track.Transpose(a5),d5	; Add track transposition
     if SMPS_Asserts
 	; Crash upon encountering out-of-bound notes
@@ -1151,6 +1174,7 @@ Sound_PlayBGM:
 	bclr	#f_1up_playing,SMPS_RAM.variables.bitfield2(a6)
 ; loc_7202C:
 .bgm_loadMusic:
+	clr.w	SMPS_RAM.variables.v_tempo_speedup(a6)	; New song plays at its own tempo
 	; Reset Mega PCM's pan shadow to centre. Track RAM is already set to $C0
 	; below, but Mega PCM keeps a separate pan so it can restore music after
 	; a DAC SFX. Without this, a song that never sends its own pan command
@@ -1198,8 +1222,12 @@ Sound_PlayBGM:
 ; loc_72068:
 .nospeedshoes:
 	move.b	d0,SMPS_RAM.variables.v_main_tempo(a6)
+    if SMPS_DelayFirstFrame
+	move.b	d0,SMPS_RAM.variables.v_main_tempo_timeout(a6)	; Start the counter at the tempo, as the Z80 driver does
+    else
 	moveq	#0,d1
 	move.b	d1,SMPS_RAM.variables.v_main_tempo_timeout(a6)	; Clownacy | Cleared to avoid unintended overflow on first frame of playback
+    endif
 	move.b	#5,SMPS_RAM.variables.v_pal_audio_countdown(a6)	; Clownacy | "reset PAL update tick to 5 (update immediately)"
 	movea.l	a4,a3
 
@@ -2162,6 +2190,21 @@ InitMusicPlayback:
 ; ||||||||||||||| S U B	R O U T	I N E |||||||||||||||||||||||||||||||||||||||
 
 ; sub_7260C:
+; zTempoSpeedup from the Z80 driver. The value is not a tempo: the driver
+; counts it down twice a frame (the Z80 check runs after both SFX and music),
+; and an extra music update runs each time the count expires. The song's own
+; tempo is left alone. Special Stage uses $20, $18, $10, then $08.
+TempoSpeedup:
+	move.b	SMPS_RAM.variables.v_tempo_speedup(a6),d0
+	beq.s	.ret
+	subq.b	#2,SMPS_RAM.variables.v_tempo_speedup_timeout(a6)
+	bls.s	.again				; expired, or the subtract borrowed
+.ret:
+	rts
+.again:
+	move.b	d0,SMPS_RAM.variables.v_tempo_speedup_timeout(a6)
+	bra.w	UpdateMusic
+
 TempoWait:	; Clownacy | Ported straight from S3K's Z80 driver
 	move.b	SMPS_RAM.variables.v_main_tempo(a6),d0		; Get current tempo value
 	add.b	d0,SMPS_RAM.variables.v_main_tempo_timeout(a6)

@@ -46,6 +46,17 @@ SMPS_Asserts	= 0
 ;
 SMPS_SoundTest	= 0
 ;	| If 1, some some extra logic for my 'sound test' homebrew is enabled.
+;
+SMPS_Z80NoAttack	= 0
+;	| If 1, smpsNoAttack matches SMPS Z80 (Sonic 3 / S&K): a tie does not key
+;	| the channel on, so a tie after silence stays silent. If 0, smpsNoAttack
+;	| matches SMPS 68k (Sonic 1 / 2) and keys the note on. Sonic 2 stays at 0.
+;
+SMPS_DelayFirstFrame	= 1
+;	| If 1, the tempo counter starts at the song's tempo and the tempo check
+;	| runs before the notes. When the tempo is $80 or higher, the first note
+;	| is held for one extra frame. If 0, the counter starts at 0 and the check
+;	| runs after the notes, so the first note starts immediately.
 
 SMPS_S1DACSamples		= 0
 SMPS_S2DACSamples		= 1

@@ -12161,8 +12161,15 @@ OptionScreen_Controls:
 +
 	move.w	d2,(a1)
 	cmpi.b	#2,(Options_menu_box).w
-	bne.s	+	; rts
-	andi.w	#button_B_mask|button_C_mask,d0
+	bne.s	++	; rts
+	; B steps the sound test down by $10, matching Sonic & Knuckles. C plays.
+	btst	#button_B,d0
+	beq.s	+
+	subi.b	#$10,d2
+	andi.b	#$FF,d2
+	move.w	d2,(a1)
++
+	andi.w	#button_C_mask,d0
 	beq.s	+	; rts
 	move.w	(Sound_test_sound).w,d0
 ;	addi.w	#$80,d0
@@ -12578,8 +12585,15 @@ LevSelControls_CheckLR:
 	andi.b	#$FF,d0
 
 +
+	; B steps the sound test down by $10, matching Sonic & Knuckles. C plays.
+	btst	#button_B,d1
+	beq.s	+
+	subi.b	#$10,d0
+	andi.b	#$FF,d0
+
++
 	move.w	d0,(Sound_test_sound).w
-	andi.w	#button_B_mask|button_C_mask,d1
+	andi.w	#button_C_mask,d1
 	beq.s	+	; rts
 	move.w	(Sound_test_sound).w,d0
 ;	addi.w	#$80,d0
